@@ -12,12 +12,15 @@ deb_control() {
 	rm -f "$tmp"
 }
 
-# deb_fields DEB: prints "<Package> <Version> <Architecture>".
+# deb_fields DEB: prints "<Package> <Version> <Architecture>". The value is
+# everything after the first colon of the field: an epoch version such as
+# "1:2026.10.20" must stay whole, or restored debs get the wrong name and are
+# rebuilt although they are published.
 deb_fields() {
-	deb_control "$1" | awk -F': *' '
-		$1 == "Package" { p = $2 }
-		$1 == "Version" { v = $2 }
-		$1 == "Architecture" { a = $2 }
+	deb_control "$1" | awk '
+		/^Package:/ { sub(/^Package: */, ""); p = $0 }
+		/^Version:/ { sub(/^Version: */, ""); v = $0 }
+		/^Architecture:/ { sub(/^Architecture: */, ""); a = $0 }
 		END { print p, v, a }'
 }
 

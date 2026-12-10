@@ -87,7 +87,7 @@ for name in "${new[@]}"; do
 	# ELF: RUNPATH/RPATH must point at the Ferrux prefix, not another app's.
 	: > "$out/$pkg-elf.txt"
 	while IFS= read -r f; do
-		[[ "$(head -c4 "$f" 2> /dev/null)" == $'\x7fELF' ]] || continue
+		[[ "$(head -c4 "$f" 2> /dev/null | od -An -tx1 | tr -d ' \n')" == 7f454c46 ]] || continue
 		{
 			echo "== ${f#"$dir"/}"
 			readelf -d "$f" 2> /dev/null | grep -E 'RUNPATH|RPATH' || echo "  (no RUNPATH/RPATH)"
@@ -199,12 +199,15 @@ aptc() {
 	shift 3
 	local bin=apt-get
 	if [[ "${1:-}" == policy ]]; then bin=apt-cache; fi
-	mkdir -p "$st/sources" "$st/lists/partial" "$st/archives/partial" "$st/dl"
+	mkdir -p "$st/sources" "$st/lists/partial" "$st/archives/partial" "$st/dl" "$st/apt.conf.d"
 	: > "$st/status"
 	printf 'Types: deb\nURIs: http://127.0.0.1:%s/%s/\nSuites: /\nSigned-By: %s\n' "$port" "$sub" "$keyring" > "$st/sources/ferrux.sources"
 	(
 		cd "$st/dl"
-		"$bin" -o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts="$st/sources" \
+		# Host apt configuration is not part of the test: the runner image's own
+		# settings (for example APT::Architecture-Variants) would add W: lines.
+		"$bin" -o Dir::Etc::Main=/dev/null -o Dir::Etc::Parts="$st/apt.conf.d" \
+			-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts="$st/sources" \
 			-o Dir::State::Lists="$st/lists" -o Dir::State::status="$st/status" \
 			-o Dir::State="$st" -o Dir::Cache="$st" -o Dir::Cache::Archives="$st/archives" \
 			-o APT::Architecture="$arch" -o APT::Architectures::="$arch" \
@@ -270,7 +273,7 @@ expect_reject "index signed by an unexpected key is rejected" "$work/apt-badkey.
 # 4. Keep the candidate for the artifact: new debs, indexes, sums. Not published.
 mkdir -p "$out/debs"
 for name in "${new[@]}"; do
-	[[ -f "output/$name" ]] && cp "output/$name" "$out/debs/"
+	[[ -f "output/$name" ]] && cp "output/$name" "$out/debs/$(sanitize "$name")"
 done
 cp "$meta/Packages" "$meta/Packages.xz" "$meta/Release" "$out/"
 cp "$meta/InRelease" "$out/InRelease.disposable-key"
