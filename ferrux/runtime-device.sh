@@ -156,7 +156,8 @@ probe no-wasm-trap-eval --disable-wasm-trap-handler -e 'process.exit(0)'
 step "abort backtrace (diagnostic only)"
 if [[ -f "$HOME_DIR/ferrux-abort-backtrace.so" ]]; then
 	rc=0
-	LD_PRELOAD="$HOME_DIR/ferrux-abort-backtrace.so" timeout 60 node -p 1 > "$HOME_DIR/abort-backtrace.txt" 2>&1 || rc=$?
+	echo "abort backtrace: LD_PRELOAD before=${LD_PRELOAD:-<unset>}"
+	LD_PRELOAD="$HOME_DIR/ferrux-abort-backtrace.so${LD_PRELOAD:+:$LD_PRELOAD}" timeout 60 node -p 1 > "$HOME_DIR/abort-backtrace.txt" 2>&1 || rc=$?
 	echo "abort backtrace: node -p 1 rc=$rc"
 	cat "$HOME_DIR/abort-backtrace.txt"
 else
