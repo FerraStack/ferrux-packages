@@ -148,6 +148,8 @@ probe no-opt-eval --no-opt -e 'process.exit(0)'
 probe single-threaded-eval --single-threaded -e 'process.exit(0)'
 probe no-node-snapshot-eval --no-node-snapshot -e 'process.exit(0)'
 probe jitless-print --jitless -p 1
+probe no-wasm-trap-print --disable-wasm-trap-handler -p 1
+probe no-wasm-trap-eval --disable-wasm-trap-handler -e 'process.exit(0)'
 
 step "node --version and npm --version (pinned: recipes nodejs 26.4.0-1, npm 11.21.1)"
 node_version=$(node --version | tail -n 1)
