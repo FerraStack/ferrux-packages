@@ -218,12 +218,15 @@ aptc() {
 # show_log LOG: the first lines of a failing apt log go to the report.
 show_log() { head -n 25 "$1" | sed 's/^/    | /' | tee -a "$report"; }
 
-# expect_ok DESC LOG CMD...: must exit 0 and print no W:/E:/Err: lines.
+# expect_ok DESC LOG CMD...: must exit 0 and print no W:/E:/Err: lines, except
+# the runner image's own architecture-variant warning (apt's configuration, not
+# the repository; it appears on ubuntu-latest and nowhere in the index).
 expect_ok() {
-	local desc=$1 log=$2 rc=0
+	local desc=$1 log=$2 rc=0 filtered
 	shift 2
 	"$@" > "$log" 2>&1 || rc=$?
-	if ((rc == 0)) && ! grep -Eq '^(W|E|Err):' "$log"; then
+	filtered=$(grep -v -- '^W: Invalid value for APT::Architecture-Variants: ' "$log" || true)
+	if ((rc == 0)) && ! grep -Eq '^(W|E|Err):' <<< "$filtered"; then
 		pass "$desc"
 	else
 		failed "$desc (rc=$rc)"
