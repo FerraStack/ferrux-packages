@@ -20,6 +20,9 @@ TERMUX_PKG_SUGGESTS="clang, make, pkg-config, python"
 TERMUX_PKG_RM_AFTER_INSTALL="lib/node_modules/npm/html lib/node_modules/npm/make.bat share/systemtap lib/dtrace"
 TERMUX_PKG_BUILD_IN_SRC=true
 TERMUX_PKG_HOSTBUILD=true
+# Diagnostic only (revert before merge): keep the Debug binary's symbols so the abort
+# backtrace can be resolved to function names.
+TERMUX_PKG_NO_STRIP=true
 
 termux_step_post_get_source() {
 	# Prevent caching of host build:
@@ -164,9 +167,11 @@ termux_step_configure() {
 	# An example of such errors is the builds failing due to undefined symbols of some
 	# generated source files that happen only in debug builds
 	local _DEBUG=()
-	if [ "${TERMUX_DEBUG_BUILD}" = "true" ]; then
-		_DEBUG+=("--debug")
-	fi
+	# Diagnostic only (revert before merge): configure the Debug build and package
+	# out/Debug/node (termux_step_make and termux_step_make_install). V8 debug checks
+	# (DCHECK, debug assert scopes) are on there. --v8-with-dchecks was tried and does
+	# not compile against this V8 (WriteBarrier::IsRequired exists only in debug builds).
+	_DEBUG+=("--debug")
 	# See note above TERMUX_PKG_DEPENDS why we do not use a shared libuv.
 	# When building with ninja, build.ninja is generated for both Debug and Release builds.
 	# Make node-gyp use the headers installed with this package
@@ -207,20 +212,13 @@ termux_step_configure() {
 }
 
 termux_step_make() {
-	if [ "${TERMUX_DEBUG_BUILD}" = "true" ]; then
-		ninja -C out/Debug -j "${TERMUX_PKG_MAKE_PROCESSES}"
-	else
-		ninja -C out/Release -j "${TERMUX_PKG_MAKE_PROCESSES}"
-	fi
+	# Diagnostic only (revert before merge): the Debug build is the one packaged.
+	ninja -C out/Debug -j "${TERMUX_PKG_MAKE_PROCESSES}"
 }
 
 termux_step_make_install() {
 	local _BUILD_DIR=out/
-	if [ "${TERMUX_DEBUG_BUILD}" = "true" ]; then
-		_BUILD_DIR+="/Debug/"
-	else
-		_BUILD_DIR+="/Release/"
-	fi
+	_BUILD_DIR+="/Debug/" # diagnostic only (revert before merge)
 	python tools/install.py install --dest-dir="" --prefix "${TERMUX_PREFIX}" --build-dir "$_BUILD_DIR"
 }
 

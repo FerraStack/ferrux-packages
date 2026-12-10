@@ -28,7 +28,8 @@ concurrency:
 jobs:
   candidate:
     name: Candidate ${{ matrix.arch }}
-    runs-on: ubuntu-latest
+    # ubuntu-latest is 26.04 now, where apt-utils is obsolete (the Host tools step fails)
+    runs-on: ubuntu-24.04
     timeout-minutes: 355
     permissions:
       contents: read
@@ -63,6 +64,8 @@ jobs:
       - name: Record restored debs
         run: |
           (cd output && LC_ALL=C ls -1 *.deb 2> /dev/null | LC_ALL=C sort) > "$RUNNER_TEMP/restored-${{ matrix.arch }}.txt" || true
+      - name: Restored set equals the published index (read-only)
+        run: ferrux/restore-check.sh ${{ matrix.arch }} "$RUNNER_TEMP/restore-${{ matrix.arch }}"
       - name: Build candidate (time-boxed; disk use sampled every 30 s)
         id: build
         env:
@@ -119,6 +122,7 @@ jobs:
             ${{ runner.temp }}/out-${{ matrix.arch }}
             ${{ runner.temp }}/build-${{ matrix.arch }}.env
             ${{ runner.temp }}/disk-${{ matrix.arch }}.txt
+            ${{ runner.temp }}/restore-${{ matrix.arch }}
             ferrux/status
           if-no-files-found: warn
           retention-days: 14
@@ -208,7 +212,7 @@ jobs:
 
   runtime-x86_64:
     name: Runtime on x86_64 emulator (no publish)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     needs: [candidate, runtime-app]
     permissions:
