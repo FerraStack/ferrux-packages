@@ -4,9 +4,16 @@
 # the publication workflow. It restores the published debs read-only, builds
 # what ferrux/packages.txt adds, checks the result (ferrux/candidate-check.sh,
 # with a disposable key on loopback) and uploads artifacts only.
+#
+# Runs on pushes to feature branches named ferrux/** (the default branch is
+# never a candidate). workflow_dispatch works only once this file is on the
+# default branch, so it is kept for later.
 name: Ferrux candidate
 
 on:
+  push:
+    branches:
+      - "ferrux/**"
   workflow_dispatch:
 
 permissions:
