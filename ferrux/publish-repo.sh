@@ -69,7 +69,17 @@ gpg --batch --yes --local-user "$key_id" --clearsign -o "$meta/InRelease" "$meta
 gpg --batch --yes --local-user "$key_id" --armor --detach-sign -o "$meta/Release.gpg" "$meta/Release"
 gpg --batch --verify "$meta/InRelease"
 
-if ! gh release view "$tag" -R "$repo" > /dev/null 2>&1; then
+rc=0
+listing=$(gh_release_assets "$tag" "$repo") || rc=$?
+case "$rc" in
+	0) ;;
+	1) ;;
+	*)
+		echo "::error::could not read release $tag; nothing uploaded or deleted" >&2
+		exit 1
+		;;
+esac
+if ((rc == 1)); then
 	gh release create "$tag" -R "$repo" --target "${GITHUB_SHA:-main}" --latest=false \
 		--title "Ferrux apt repository ($arch)" \
 		--notes "Flat apt repository for Ferrux ($arch), signed with the key in ferrux/ferrux-packages.asc. Managed by CI; do not edit by hand.
@@ -79,13 +89,22 @@ deb [signed-by=\$PREFIX/etc/apt/trusted.gpg.d/ferrux-packages.gpg] https://githu
 \`\`\`"
 fi
 
-mapfile -t existing < <(gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name')
-declare -A have=()
-for a in "${existing[@]}"; do have[$a]=1; done
+existing=()
+declare -A existing_digest=()
+while read -r name digest; do
+	if [[ -n "$name" ]]; then
+		existing+=("$name")
+		existing_digest[$name]=$digest
+	fi
+done <<< "$listing"
 
+# A rebuilt deb keeps its name, so upload by content: a deb is skipped only when
+# the asset with that name has the same sha256 digest. Anything else is uploaded
+# with --clobber, so the index always matches the assets.
 uploads=()
 for f in "$pool"/*.deb; do
-	[[ -n "${have[$(basename "$f")]:-}" ]] || uploads+=("$f")
+	local_digest="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+	[[ "${existing_digest[$(basename "$f")]:-}" == "$local_digest" ]] || uploads+=("$f")
 done
 echo "[ferrux] uploading ${#uploads[@]} new debs"
 # Upload in batches to keep each gh call reasonable.

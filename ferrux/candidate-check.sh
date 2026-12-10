@@ -225,7 +225,7 @@ expect_ok() {
 	local desc=$1 log=$2 rc=0 filtered
 	shift 2
 	"$@" > "$log" 2>&1 || rc=$?
-	filtered=$(grep -v -- '^W: Invalid value for APT::Architecture-Variants: ' "$log" || true)
+	filtered=$(grep -vxF -- 'W: Invalid value for APT::Architecture-Variants: amd64v3' "$log" || true)
 	if ((rc == 0)) && ! grep -Eq '^(W|E|Err):' <<< "$filtered"; then
 		pass "$desc"
 	else

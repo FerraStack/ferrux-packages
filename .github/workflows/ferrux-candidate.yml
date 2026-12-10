@@ -53,6 +53,11 @@ jobs:
       - name: Host tools
         run: |
           command -v apt-ftparchive > /dev/null || { sudo apt-get update -q && sudo apt-get install -yq apt-utils; }
+      - name: Release-read checks (stub gh, no network)
+        # fetch-repo.sh and publish-repo.sh must fail closed on any failed release
+        # read, and publish by digest; the apt log filter must allow only the
+        # runner's architecture-variant warning. Runs before any real restore.
+        run: ferrux/test-release-paths.sh
       - name: Restore published packages (read-only)
         run: ferrux/fetch-repo.sh ${{ matrix.arch }}
       - name: Record restored debs
