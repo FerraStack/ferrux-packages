@@ -19,7 +19,7 @@ RT=${2:?usage: emulator-runtime.sh <app-debug.apk> <runtime-dir>}
 here=$(cd "$(dirname "$0")" && pwd)
 
 PKG=dev.ferrux
-ACTIVITY="$PKG/.MainActivity"
+ACTIVITY="$PKG/dev.ferrux.app.MainActivity"
 RECEIVER="$PKG/dev.ferrux.app.debug.DebugReceiver"
 PORT=8080
 # One small GGUF, pinned to a Hugging Face revision and its LFS SHA-256.
@@ -110,7 +110,8 @@ tap_text() { # tap_text TEXT: taps the centre of the first node with that exact 
 # --- first run: the app's own setup screen -------------------------------------
 
 log "start the app (first run)"
-adb shell am start -W -n "$ACTIVITY" | tee -a "$EV/host.log" > /dev/null
+start_out="$(adb shell am start -W -n "$ACTIVITY")" || { log "::error::am start failed: $start_out"; exit 1; }
+log "am start: $(tr -d '\r' <<< "$start_out" | tr '\n' ' ')"
 wait_screen 'setup=idle' 180 "first-run setup waiting for the user"
 tap_text 'Download and install' || log "::warning::no 'Download and install' node yet"
 
