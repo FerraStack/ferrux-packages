@@ -168,7 +168,8 @@ sed 's/^Origin: Ferrux candidate$/Origin: Ferrux tampered/' "$meta/InRelease" > 
 
 make_root tdeb
 cp "$meta/Packages" "$meta/Packages.xz" "$meta/Release" "$meta/InRelease" "$served/tdeb/"
-victims=("$pool"/ollama_*.deb)
+victims=("$pool"/nodejs_*.deb)
+[[ -f "${victims[0]:-}" ]] || { failed "nodejs deb in the candidate pool (tampered-deb victim)"; exit 1; }
 victim=$(basename "${victims[0]}")
 rm -f "$served/tdeb/$victim"
 cp "$pool/$victim" "$served/tdeb/$victim"
@@ -247,13 +248,39 @@ expect_reject() {
 	fi
 }
 
-# 3. apt against the candidate.
+# index_field NAME FIELD: FIELD of NAME's entry in the candidate Packages (what the
+# signed index lists for that package).
+index_field() {
+	awk -v p="$1" -v f="$2" '
+		BEGIN { RS = ""; FS = "\n" }
+		{
+			name = ""; val = ""
+			for (i = 1; i <= NF; i++) {
+				if ($i ~ /^Package: /) name = substr($i, 10)
+				else if (index($i, f ": ") == 1) val = substr($i, length(f) + 3)
+			}
+			if (name == p) { print val; exit }
+		}' "$meta/Packages"
+}
+
+# 3. apt against the candidate. The slice-1 pair still has to resolve; the
+# slice-2 pair (nodejs, npm) is checked for the selected version, the hash and
+# the dependency closure.
+check_pkgs=(ollama python-pip nodejs npm)
 expect_ok "valid index updates" "$work/apt-valid.update.log" \
 	aptc "$work/apt-valid" valid "$work/trusted.gpg" update
-aptc "$work/apt-valid" valid "$work/trusted.gpg" policy ollama python-pip 2>&1 | tee -a "$report" || true
-expect_ok "valid index: download ollama and python-pip" "$work/apt-valid.download.log" \
-	aptc "$work/apt-valid" valid "$work/trusted.gpg" download ollama python-pip
-for name in ollama python-pip; do
+for name in "${check_pkgs[@]}"; do
+	want=$(index_field "$name" Version)
+	have=$(aptc "$work/apt-valid" valid "$work/trusted.gpg" policy "$name" 2> /dev/null | awk '/Candidate:/ { print $2; exit }') || true
+	if [[ -n "$want" && "$have" == "$want" ]]; then
+		pass "apt selects $name $want, the version the index lists"
+	else
+		failed "apt selects $name '${have:-none}', the index lists '${want:-none}'"
+	fi
+done
+expect_ok "valid index: download ${check_pkgs[*]}" "$work/apt-valid.download.log" \
+	aptc "$work/apt-valid" valid "$work/trusted.gpg" download "${check_pkgs[@]}"
+for name in "${check_pkgs[@]}"; do
 	got=("$work/apt-valid/dl/$name"_*.deb)
 	src=("$pool/$name"_*.deb)
 	if [[ -f "${got[0]}" && -f "${src[0]}" ]] && cmp -s "${got[0]}" "${src[0]}"; then
@@ -261,7 +288,18 @@ for name in ollama python-pip; do
 	else
 		failed "apt-downloaded $name differs from the candidate deb"
 	fi
+	want_sha=$(index_field "$name" SHA256)
+	got_sha=$(sha256sum "${got[0]:-/nonexistent}" 2> /dev/null | cut -d' ' -f1 || true)
+	if [[ -n "$want_sha" && "$got_sha" == "$want_sha" ]]; then
+		pass "apt-downloaded $name has the SHA256 the index lists"
+	else
+		failed "apt-downloaded $name SHA256 '${got_sha:-none}' is not the index's '${want_sha:-none}'"
+	fi
 done
+expect_ok "nodejs and npm: dependencies (Depends, Pre-Depends) resolve in the candidate index" \
+	"$work/apt-valid.closure.log" \
+	aptc "$work/apt-valid" valid "$work/trusted.gpg" -s install nodejs npm
+grep '^Inst ' "$work/apt-valid.closure.log" | tee -a "$report" || true
 expect_reject "tampered Packages index is rejected" "$work/apt-tindex.update.log" \
 	aptc "$work/apt-tindex" tindex "$work/trusted.gpg" update
 expect_reject "tampered InRelease body (bad signature) is rejected" "$work/apt-tsig.update.log" \
@@ -269,7 +307,7 @@ expect_reject "tampered InRelease body (bad signature) is rejected" "$work/apt-t
 expect_ok "tdeb: index is valid before the deb is tampered" "$work/apt-tdeb.update.log" \
 	aptc "$work/apt-tdeb" tdeb "$work/trusted.gpg" update
 expect_reject "tampered deb is rejected on download" "$work/apt-tdeb.download.log" \
-	aptc "$work/apt-tdeb" tdeb "$work/trusted.gpg" download ollama
+	aptc "$work/apt-tdeb" tdeb "$work/trusted.gpg" download "${victim%%_*}"
 expect_reject "index signed by an unexpected key is rejected" "$work/apt-badkey.update.log" \
 	aptc "$work/apt-badkey" badkey "$work/trusted.gpg" update
 

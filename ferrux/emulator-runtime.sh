@@ -9,7 +9,8 @@
 # candidate repository) and runtime-key.b64 (its public key). The script installs
 # the Ferrux build, runs the first-run bootstrap through the app's own setup
 # screen, serves the repository on 127.0.0.1:8080 (adb reverse), types
-# ferrux/runtime-device.sh into the Ferrux terminal and collects the log.
+# ferrux/runtime-device.sh into the Ferrux terminal and collects the log. The npm
+# fixture (a pinned is-number tarball, host-verified) is pushed beside the script.
 # It starts and stops only the processes it started, by pid. No secret, no write
 # token and no publication are involved.
 set -euo pipefail
@@ -48,6 +49,23 @@ mkdir -p "$model_dir"
 curl -fsSL --proto '=https' --retry 3 -o "$model_dir/ferrux-model.gguf" "$MODEL_URL"
 printf '%s  ferrux-model.gguf\n' "$MODEL_SHA256" > "$model_dir/ferrux-model.sha256"
 (cd "$model_dir" && sha256sum -c ferrux-model.sha256) | tee -a "$EV/host.log"
+
+# --- npm fixture (host side): the same pinned tarball the registry serves -----
+# runtime-device.sh installs is-number from the registry first. If the device
+# cannot reach the registry, it installs this tarball instead, after checking its
+# sha512 against the pinned integrity. The host fetches and checks it here too.
+npm_dir="$RT/npm"
+NPM_TARBALL_URL="https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz"
+NPM_INTEGRITY='sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng=='
+mkdir -p "$npm_dir"
+have_npm_fixture=
+if curl -fsSL --proto '=https' --retry 3 -o "$npm_dir/is-number-7.0.0.tgz" "$NPM_TARBALL_URL" \
+	&& [[ "sha512-$(openssl dgst -sha512 -binary "$npm_dir/is-number-7.0.0.tgz" | base64 -w0)" == "$NPM_INTEGRITY" ]]; then
+	have_npm_fixture=1
+	log "npm fixture: is-number 7.0.0 fetched on the host, sha512 matches the pinned integrity"
+else
+	log "::warning::npm fixture not fetched on the host; the device must reach the npm registry"
+fi
 
 # --- install the Ferrux build and serve the repository -------------------------
 
@@ -161,6 +179,7 @@ push_home "$here/runtime-device.sh" ferrux-runtime.sh
 push_home "$RT/runtime-key.b64" ferrux-runtime-key.b64
 push_home "$model_dir/ferrux-model.gguf" ferrux-model.gguf
 push_home "$model_dir/ferrux-model.sha256" ferrux-model.sha256
+if [[ -n "$have_npm_fixture" ]]; then push_home "$npm_dir/is-number-7.0.0.tgz" ferrux-is-number-7.0.0.tgz; fi
 adb shell "run-as $PKG ls -l files/home" | tee "$EV/home-listing.txt"
 
 # --- type the runtime into the terminal -----------------------------------------
