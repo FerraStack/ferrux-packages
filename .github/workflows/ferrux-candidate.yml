@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Apache-2.0
+# Candidate build of the Ferrux package set for aarch64 and x86_64. It never
+# publishes: no signing key, no write token and no call to publish-repo.sh or
+# the publication workflow. It restores the published debs read-only, builds
+# what ferrux/packages.txt adds, checks the result (ferrux/candidate-check.sh,
+# with a disposable key on loopback) and uploads artifacts only.
+name: Ferrux candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ferrux-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    name: Candidate ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Record deadline
+        run: echo "FERRUX_DEADLINE=$(( $(date +%s) + 315 * 60 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+      - name: Host tools
+        run: |
+          command -v apt-ftparchive > /dev/null || { sudo apt-get update -q && sudo apt-get install -yq apt-utils; }
+      - name: Restore published packages (read-only)
+        run: ferrux/fetch-repo.sh ${{ matrix.arch }}
+      - name: Record restored debs
+        run: |
+          (cd output && LC_ALL=C ls -1 *.deb 2> /dev/null | LC_ALL=C sort) > "$RUNNER_TEMP/restored-${{ matrix.arch }}.txt" || true
+      - name: Build candidate (time-boxed; disk use sampled every 30 s)
+        id: build
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set +e
+          start=$(date +%s)
+          sample="$RUNNER_TEMP/disk-$ARCH.txt"
+          : > "$sample"
+          ( while :; do df -B1 --output=used / | tail -n1 >> "$sample"; sleep 30; done ) &
+          sampler=$!
+          ferrux/build.sh "$ARCH" "$FERRUX_DEADLINE"
+          rc=$?
+          kill "$sampler" 2> /dev/null
+          wait "$sampler" 2> /dev/null
+          echo "build_seconds=$(( $(date +%s) - start ))" > "$RUNNER_TEMP/build-$ARCH.env"
+          echo "build_status=$(cat ferrux/status 2> /dev/null || echo unknown)" >> "$RUNNER_TEMP/build-$ARCH.env"
+          echo "build_rc=$rc" >> "$RUNNER_TEMP/build-$ARCH.env"
+          cat "$RUNNER_TEMP/build-$ARCH.env"
+          exit "$rc"
+      - name: Check candidate (inspection, apt with a disposable key)
+        if: success()
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -e
+          (cd output && LC_ALL=C ls -1 *.deb | LC_ALL=C sort) > "$RUNNER_TEMP/current-$ARCH.txt"
+          LC_ALL=C comm -13 "$RUNNER_TEMP/restored-$ARCH.txt" "$RUNNER_TEMP/current-$ARCH.txt" > "$RUNNER_TEMP/new-$ARCH.txt"
+          ferrux/candidate-check.sh "$ARCH" "$RUNNER_TEMP/new-$ARCH.txt" "$RUNNER_TEMP/out-$ARCH"
+          cp "$RUNNER_TEMP/build-$ARCH.env" "$RUNNER_TEMP/disk-$ARCH.txt" "$RUNNER_TEMP/out-$ARCH/"
+          {
+            echo "peak used bytes (sampled): $(sort -n "$RUNNER_TEMP/disk-$ARCH.txt" | tail -n1)"
+            echo "runner image: ${ImageOS:-unknown}"
+          } >> "$RUNNER_TEMP/out-$ARCH/timings.txt"
+      - name: Summary
+        if: always()
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          {
+            echo "### candidate ${ARCH} (not published)"
+            cat "$RUNNER_TEMP/build-$ARCH.env" 2> /dev/null || echo "build did not record a status"
+            echo
+            if [ -f "$RUNNER_TEMP/out-$ARCH/report.txt" ]; then
+              grep -E '^(PASS|FAIL|---|\[candidate\])' "$RUNNER_TEMP/out-$ARCH/report.txt" | sed 's/^/    /'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload candidate artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: candidate-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/out-${{ matrix.arch }}
+            ${{ runner.temp }}/build-${{ matrix.arch }}.env
+            ${{ runner.temp }}/disk-${{ matrix.arch }}.txt
+            ferrux/status
+          if-no-files-found: warn
+          retention-days: 14
