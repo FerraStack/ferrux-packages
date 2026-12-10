@@ -69,12 +69,22 @@ curl -fsS -o /dev/null "http://127.0.0.1:$PORT/InRelease"
 
 # --- screen and taps -----------------------------------------------------------
 
+# remote_cat PATH: prints a file from the app's data dir. adb exec-out exits 0 even
+# when run-as cannot read the file, and run-as writes its error to stdout, so the
+# text is checked here instead of the exit status.
+remote_cat() {
+	local out
+	out="$(adb exec-out run-as "$PKG" cat "$1" 2> /dev/null || true)"
+	if [[ -z "$out" || "$out" == *"No such file"* ]]; then return 1; fi
+	printf '%s\n' "$out"
+}
+
 screen() {
 	adb shell run-as "$PKG" rm -f files/debug-screen.txt > /dev/null 2>&1 || true
 	adb shell am broadcast -n "$RECEIVER" -a dev.ferrux.debug.DUMP_SCREEN > /dev/null || return 1
 	local _
 	for _ in $(seq 1 10); do
-		if adb exec-out run-as "$PKG" cat files/debug-screen.txt 2> /dev/null; then return 0; fi
+		if remote_cat files/debug-screen.txt; then return 0; fi
 		sleep 1
 	done
 	return 1
@@ -160,32 +170,43 @@ send_text() { # send_text TEXT: types through the app's debug TYPE broadcast
 		--es b64 "$(printf '%s' "$1" | base64 | tr -d '\n')" > /dev/null
 }
 
+wait_screen '^~ \$' 120 "terminal prompt" || true
 log "type: bash ~/ferrux-runtime.sh (the terminal runs the checks)"
 adb shell am broadcast -n "$RECEIVER" -a dev.ferrux.debug.SHOW_IME > /dev/null || true
 sleep 3
 send_text 'bash ~/ferrux-runtime.sh > ~/ferrux-runtime.log 2>&1'
 send_text $'\n'
+sleep 5
+screen > "$EV/screen-after-type.txt" || true
 
-# --- wait for the done marker --------------------------------------------------
+# --- wait for the done marker (a number: the device script's exit status) -----
 
-log "wait for ~/ferrux-runtime.done (up to 60 minutes)"
+log "wait for ~/ferrux-runtime.done (up to 60 minutes; the device log tail is shown every minute)"
 start=$SECONDS
+last_show=$SECONDS
+done_rc=
 while ((SECONDS - start < 3600)); do
-	if adb exec-out run-as "$PKG" cat files/home/ferrux-runtime.done > "$EV/done.txt" 2> /dev/null; then
+	if done_rc="$(remote_cat files/home/ferrux-runtime.done)" && [[ "$done_rc" =~ ^[0-9]+$ ]]; then
 		break
+	fi
+	done_rc=
+	if ((SECONDS - last_show >= 60)); then
+		last_show=$SECONDS
+		echo "-- device log, last lines:"
+		remote_cat files/home/ferrux-runtime.log | tail -n 5 || true
 	fi
 	sleep 15
 done
+printf '%s\n' "$done_rc" > "$EV/done.txt"
 
 # --- collect evidence -----------------------------------------------------------
 
-adb exec-out run-as "$PKG" cat files/home/ferrux-runtime.log > "$EV/ferrux-runtime.log" 2> /dev/null || true
-adb exec-out run-as "$PKG" cat files/home/ollama-serve.log > "$EV/ollama-serve.log" 2> /dev/null || true
+remote_cat files/home/ferrux-runtime.log > "$EV/ferrux-runtime.log" || echo "no ferrux-runtime.log on the device" > "$EV/ferrux-runtime.log"
+remote_cat files/home/ollama-serve.log > "$EV/ollama-serve.log" || true
 screen > "$EV/screen-final.txt" || true
 adb logcat -d -t 4000 > "$EV/logcat.txt" 2>&1 || true
 
 log "runtime log (ferrux-runtime.log):"
-cat "$EV/ferrux-runtime.log" || true
-rc="$(tr -d '[:space:]' < "$EV/done.txt" 2> /dev/null || true)"
-log "device exit status: ${rc:-missing}"
-[[ "$rc" == 0 ]]
+cat "$EV/ferrux-runtime.log"
+log "device exit status: ${done_rc:-missing}"
+[[ "$done_rc" == 0 ]]
