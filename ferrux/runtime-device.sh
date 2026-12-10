@@ -127,6 +127,22 @@ dpkg-query -W -f='${Package} ${Version} ${Architecture} ${db:Status-Status}\n' n
 command -v node npm
 ls -l "$PREFIX/bin/node" "$PREFIX/bin/npm"
 
+step "node startup probes (diagnostic only: each variant, its exit status, its first output line)"
+ulimit -a | grep -E 'virtual|address|max memory' || true
+probe() { # probe LABEL ARGS...: runs node with ARGS and records the status; never fatal
+	local label=$1 out rc
+	shift
+	out=$(timeout 60 node "$@" 2>&1) && rc=0 || rc=$?
+	echo "probe $label: rc=$rc first=$(printf '%s' "$out" | head -n 1 | cut -c1-160)"
+}
+probe baseline --version
+probe jitless --jitless --version
+probe no-opt --no-opt --version
+probe single-threaded --single-threaded --version
+probe no-node-snapshot --no-node-snapshot --version
+probe eval-exit -e 'process.exit(0)'
+probe print-one -p 1
+
 step "node --version and npm --version (pinned: recipes nodejs 26.4.0-1, npm 11.21.1)"
 node_version=$(node --version | tail -n 1)
 npm_version=$(npm --version | tail -n 1)
