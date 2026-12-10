@@ -28,7 +28,8 @@ concurrency:
 jobs:
   candidate:
     name: Candidate ${{ matrix.arch }}
-    runs-on: ubuntu-latest
+    # ubuntu-latest is 26.04 now, where apt-utils is obsolete (the Host tools step fails)
+    runs-on: ubuntu-24.04
     timeout-minutes: 355
     permissions:
       contents: read
@@ -211,7 +212,7 @@ jobs:
 
   runtime-x86_64:
     name: Runtime on x86_64 emulator (no publish)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     needs: [candidate, runtime-app]
     permissions:
