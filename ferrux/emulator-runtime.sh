@@ -180,6 +180,8 @@ push_home "$RT/runtime-key.b64" ferrux-runtime-key.b64
 push_home "$model_dir/ferrux-model.gguf" ferrux-model.gguf
 push_home "$model_dir/ferrux-model.sha256" ferrux-model.sha256
 if [[ -n "$have_npm_fixture" ]]; then push_home "$npm_dir/is-number-7.0.0.tgz" ferrux-is-number-7.0.0.tgz; fi
+# Diagnostic only (remove before merge): the abort-backtrace preload, built by the reuse workflow.
+if [[ -n "${FERRUX_DIAG_ABORT_SO:-}" ]]; then push_home "$FERRUX_DIAG_ABORT_SO" ferrux-abort-backtrace.so; fi
 adb shell "run-as $PKG ls -l files/home" | tee "$EV/home-listing.txt"
 
 # --- type the runtime into the terminal -----------------------------------------

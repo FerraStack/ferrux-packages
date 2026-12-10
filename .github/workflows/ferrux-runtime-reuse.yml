@@ -70,6 +70,19 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Diagnostic only (remove before merge): builds the LD_PRELOAD backtrace handler
+      # for the x86_64 Android device (API 35) with the runner's NDK.
+      - name: Build the abort-backtrace preload (diagnostic only)
+        run: |
+          set -euo pipefail
+          : "${ANDROID_NDK_LATEST_HOME:?the runner has no NDK}"
+          out="$RUNNER_TEMP/diag"
+          mkdir -p "$out"
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
+            --target=x86_64-linux-android35 -shared -fPIC -O1 -Wall \
+            -o "$out/ferrux-abort-backtrace.so" ferrux/diag/abort-backtrace.c
+          ls -l "$out/ferrux-abort-backtrace.so"
+          echo "FERRUX_DIAG_ABORT_SO=$out/ferrux-abort-backtrace.so" >> "$GITHUB_ENV"
       - name: Ferrux terminal on the emulator (bootstrap, apt, pip, ollama)
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:

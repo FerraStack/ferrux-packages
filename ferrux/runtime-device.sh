@@ -151,6 +151,18 @@ probe jitless-print --jitless -p 1
 probe no-wasm-trap-print --disable-wasm-trap-handler -p 1
 probe no-wasm-trap-eval --disable-wasm-trap-handler -e 'process.exit(0)'
 
+# Diagnostic only (remove before merge): the native stack at the abort, through the
+# LD_PRELOAD handler that the reuse workflow pushes as ferrux-abort-backtrace.so.
+step "abort backtrace (diagnostic only)"
+if [[ -f "$HOME_DIR/ferrux-abort-backtrace.so" ]]; then
+	rc=0
+	LD_PRELOAD="$HOME_DIR/ferrux-abort-backtrace.so" timeout 60 node -p 1 > "$HOME_DIR/abort-backtrace.txt" 2>&1 || rc=$?
+	echo "abort backtrace: node -p 1 rc=$rc"
+	cat "$HOME_DIR/abort-backtrace.txt"
+else
+	echo "abort backtrace: preload not present"
+fi
+
 step "node --version and npm --version (pinned: recipes nodejs 26.4.0-1, npm 11.21.1)"
 node_version=$(node --version | tail -n 1)
 npm_version=$(npm --version | tail -n 1)
