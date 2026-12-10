@@ -15,9 +15,28 @@
 #include <sys/ucontext.h>
 #include <unistd.h>
 
+/* Reads a 32-bit word at a fixed offset from the thread pointer (%fs). The window
+ * below lies inside the executable's static TLS block, where node keeps the V8
+ * per-thread assert state (the only initialized TLS object: .tdata is 4 bytes). */
+static unsigned int read_fs_u32(long off) {
+	unsigned int v;
+	__asm__ volatile("movl %%fs:(%1), %0" : "=r"(v) : "r"(off) : "memory");
+	return v;
+}
+
+static void dump_window(const char *tag) {
+	long off;
+	fprintf(stderr, "ferrux-diag: tls %s:", tag);
+	for (off = -0x1c0; off <= -0x1a0; off += 4)
+		fprintf(stderr, " [%ld]=%08x", off, read_fs_u32(off));
+	fprintf(stderr, "\n");
+}
+
 static void report(int sig, siginfo_t *info, void *uctx) {
 	void *frames[128];
 	int n = backtrace(frames, 128);
+
+	dump_window("at-abort");
 
 	fprintf(stderr, "ferrux-diag: signal %d code %d addr %p\n", sig,
 		info ? info->si_code : -1, info ? info->si_addr : NULL);
@@ -57,6 +76,7 @@ __attribute__((constructor)) static void install(void) {
 	struct sigaction sa;
 	size_t i;
 
+	dump_window("at-start");
 	memset(&sa, 0, sizeof sa);
 	sa.sa_sigaction = report;
 	sa.sa_flags = SA_SIGINFO;
