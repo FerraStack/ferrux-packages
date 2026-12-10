@@ -164,9 +164,10 @@ termux_step_configure() {
 	# An example of such errors is the builds failing due to undefined symbols of some
 	# generated source files that happen only in debug builds
 	local _DEBUG=()
-	if [ "${TERMUX_DEBUG_BUILD}" = "true" ]; then
-		_DEBUG+=("--debug")
-	fi
+	# Diagnostic only (revert before merge): always a Debug node build, so V8's
+	# DCHECKs and debug assert scopes are on when the release CHECK is reached.
+	# TERMUX_DEBUG_BUILD is not used: it would rename the package to nodejs-dbg.
+	_DEBUG+=("--debug")
 	# See note above TERMUX_PKG_DEPENDS why we do not use a shared libuv.
 	# When building with ninja, build.ninja is generated for both Debug and Release builds.
 	# Make node-gyp use the headers installed with this package

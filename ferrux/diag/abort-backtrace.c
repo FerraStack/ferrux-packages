@@ -1,10 +1,11 @@
 /* Diagnostic only, not part of any package (remove before merge).
  *
- * LD_PRELOAD this into a process to print a native backtrace when the process dies
- * with SIGTRAP, SIGILL, SIGABRT, SIGSEGV or SIGBUS. Each frame is printed as the
- * module, the offset inside that module, and the nearest exported symbol with its
- * offset. The reuse workflow builds it with the NDK for x86_64 Android (API 35); the
- * device script pushes it beside itself and runs node with LD_PRELOAD set.
+ * LD_PRELOAD this into a process to print the static TLS area (nonzero words) and a
+ * native backtrace when the process dies with SIGTRAP, SIGILL, SIGABRT, SIGSEGV or
+ * SIGBUS. Each frame is printed as the module, the offset inside that module, and the
+ * nearest exported symbol with its offset. The reuse workflow builds it with the NDK
+ * for x86_64 Android (API 35); the device script pushes it beside itself and runs node
+ * with LD_PRELOAD set.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -15,20 +16,35 @@
 #include <sys/ucontext.h>
 #include <unistd.h>
 
-/* Reads a 32-bit word at a fixed offset from the thread pointer (%fs). The window
- * below lies inside the executable's static TLS block, where node keeps the V8
- * per-thread assert state (the only initialized TLS object: .tdata is 4 bytes). */
-static unsigned int read_fs_u32(long off) {
-	unsigned int v;
-	__asm__ volatile("movl %%fs:(%1), %0" : "=r"(v) : "r"(off) : "memory");
-	return v;
+static int pfd[2] = {-1, -1};
+
+/* Reads 32 bits at addr without faulting: a pipe write returns EFAULT for an
+ * unmapped address instead of crashing the process. */
+static int safe_read32(const void *addr, unsigned int *out) {
+	unsigned char buf[4];
+
+	if (pfd[0] < 0 || write(pfd[1], addr, 4) != 4)
+		return 0;
+	if (read(pfd[0], buf, 4) != 4)
+		return 0;
+	memcpy(out, buf, 4);
+	return 1;
 }
 
-static void dump_window(const char *tag) {
+/* Prints the nonzero 32-bit words of the static TLS area below the thread pointer
+ * (%fs:0 is the TCB self pointer). The V8 per-thread assert word is the only
+ * initialized TLS object in node (.tdata is 4 bytes, value 0xffffffdf). */
+static void dump_tls(const char *tag) {
+	unsigned long tp;
 	long off;
-	fprintf(stderr, "ferrux-diag: tls %s:", tag);
-	for (off = -0x1c0; off <= -0x1a0; off += 4)
-		fprintf(stderr, " [%ld]=%08x", off, read_fs_u32(off));
+	unsigned int v;
+
+	__asm__ volatile("movq %%fs:0, %0" : "=r"(tp));
+	fprintf(stderr, "ferrux-diag: tls %s tp=%lx:", tag, tp);
+	for (off = -0x400; off <= -0x8; off += 4) {
+		if (safe_read32((const void *)(tp + off), &v) && v != 0)
+			fprintf(stderr, " [%ld]=%08x", off, v);
+	}
 	fprintf(stderr, "\n");
 }
 
@@ -36,8 +52,7 @@ static void report(int sig, siginfo_t *info, void *uctx) {
 	void *frames[128];
 	int n = backtrace(frames, 128);
 
-	dump_window("at-abort");
-
+	dump_tls("at-abort");
 	fprintf(stderr, "ferrux-diag: signal %d code %d addr %p\n", sig,
 		info ? info->si_code : -1, info ? info->si_addr : NULL);
 #if defined(__x86_64__)
@@ -76,7 +91,9 @@ __attribute__((constructor)) static void install(void) {
 	struct sigaction sa;
 	size_t i;
 
-	dump_window("at-start");
+	if (pipe(pfd) != 0)
+		pfd[0] = pfd[1] = -1;
+	dump_tls("at-start");
 	memset(&sa, 0, sizeof sa);
 	sa.sa_sigaction = report;
 	sa.sa_flags = SA_SIGINFO;
