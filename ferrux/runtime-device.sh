@@ -140,8 +140,14 @@ probe jitless --jitless --version
 probe no-opt --no-opt --version
 probe single-threaded --single-threaded --version
 probe no-node-snapshot --no-node-snapshot --version
+for i in 1 2 3 4 5; do probe version-repeat-$i --version; done
 probe eval-exit -e 'process.exit(0)'
 probe print-one -p 1
+probe jitless-eval --jitless -e 'process.exit(0)'
+probe no-opt-eval --no-opt -e 'process.exit(0)'
+probe single-threaded-eval --single-threaded -e 'process.exit(0)'
+probe no-node-snapshot-eval --no-node-snapshot -e 'process.exit(0)'
+probe jitless-print --jitless -p 1
 
 step "node --version and npm --version (pinned: recipes nodejs 26.4.0-1, npm 11.21.1)"
 node_version=$(node --version | tail -n 1)
