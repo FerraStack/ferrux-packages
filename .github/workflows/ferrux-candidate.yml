@@ -132,12 +132,6 @@ jobs:
     env:
       NDK_VERSION: "30.0.16248370"
     steps:
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift
-          sudo docker image prune --all --force > /dev/null
-          df -h /
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -217,10 +211,12 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      # Not /usr/local/lib/android: the runner's Android SDK lives there, and the
+      # emulator runner needs it.
       - name: Free disk space
         run: |
           df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift
           sudo docker image prune --all --force > /dev/null
           df -h /
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
