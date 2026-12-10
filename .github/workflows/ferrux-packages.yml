@@ -27,38 +27,52 @@ on:
 
 permissions: {}
 
-# One publisher at a time; never cancel a run that may be uploading.
+# Only the default branch publishes: the publisher jobs below and the build job
+# in ferrux-build-segment.yml run only when the ref is the default branch, so no
+# runner with contents: write or a signing secret starts for a branch or tag.
+# One publisher at a time on the default branch; never cancel a run that may be
+# uploading. Other refs get their own group and cannot queue behind it.
 concurrency:
-  group: ferrux-packages
+  group: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && 'ferrux-packages' || format('ferrux-packages-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
   segment-1:
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     uses: ./.github/workflows/ferrux-build-segment.yml
     with:
       segment: "1"
     permissions:
       contents: write
-    secrets: inherit
+    secrets:
+      FERRUX_APT_SIGNING_KEY: ${{ secrets.FERRUX_APT_SIGNING_KEY }}
+      FERRUX_APT_SIGNING_KEY_ID: ${{ secrets.FERRUX_APT_SIGNING_KEY_ID }}
   segment-2:
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     needs: segment-1
     uses: ./.github/workflows/ferrux-build-segment.yml
     with:
       segment: "2"
     permissions:
       contents: write
-    secrets: inherit
+    secrets:
+      FERRUX_APT_SIGNING_KEY: ${{ secrets.FERRUX_APT_SIGNING_KEY }}
+      FERRUX_APT_SIGNING_KEY_ID: ${{ secrets.FERRUX_APT_SIGNING_KEY_ID }}
   segment-3:
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     needs: segment-2
     uses: ./.github/workflows/ferrux-build-segment.yml
     with:
       segment: "3"
     permissions:
       contents: write
-    secrets: inherit
+    secrets:
+      FERRUX_APT_SIGNING_KEY: ${{ secrets.FERRUX_APT_SIGNING_KEY }}
+      FERRUX_APT_SIGNING_KEY_ID: ${{ secrets.FERRUX_APT_SIGNING_KEY_ID }}
 
   bootstrap:
     name: Bootstrap ${{ matrix.arch }}
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     needs: segment-3
     runs-on: ubuntu-latest
     permissions:
@@ -90,7 +104,12 @@ jobs:
             -o Debug::NoLocking=1
           )
           apt-get "${apt_opts[@]}" update 2>&1 | tee "$d/update.log"
-          if grep -Eq '^(W|E|Err):' "$d/update.log"; then echo "::error::apt update reported problems"; exit 1; fi
+          . ferrux/lib.sh
+          if [[ -n "$(apt_unexpected_lines "$d/update.log")" ]]; then
+            echo "::error::apt update reported problems:"
+            apt_unexpected_lines "$d/update.log"
+            exit 1
+          fi
           apt-cache "${apt_opts[@]}" policy bash apt python
           (cd "$d/dl" && apt-get "${apt_opts[@]}" download bash) && ls -l "$d/dl"
       - name: Assemble bootstrap from the published repository
@@ -113,6 +132,7 @@ jobs:
 
   publish-bootstrap:
     name: Publish bootstrap
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     needs: bootstrap
     runs-on: ubuntu-latest
     permissions:

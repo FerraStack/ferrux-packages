@@ -34,3 +34,7 @@ git
 python
 vim
 openssh
+
+# First slice for Ferrux: Ollama (CPU-only build) and pip, from the Termux recipes.
+ollama
+python-pip

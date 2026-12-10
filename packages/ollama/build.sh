@@ -5,7 +5,6 @@ TERMUX_PKG_MAINTAINER="@termux"
 TERMUX_PKG_VERSION="0.40.6"
 TERMUX_PKG_SRCURL=git+https://github.com/ollama/ollama
 TERMUX_PKG_DEPENDS="libandroid-spawn, libc++"
-TERMUX_PKG_BUILD_DEPENDS="spirv-headers, vulkan-headers"
 TERMUX_PKG_AUTO_UPDATE=true
 TERMUX_PKG_UPDATE_TAG_TYPE="latest-release-tag"
 TERMUX_PKG_EXCLUDED_ARCHES="arm, i686"
@@ -15,9 +14,8 @@ TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -DGGML_BACKEND_DL=ON
 -DGGML_CPU_ALL_VARIANTS=ON
 -DGGML_OPENMP=OFF
--DGGML_VULKAN_SHADERS_GEN_TOOLCHAIN=$TERMUX_PKG_BUILDER_DIR/host-toolchain.cmake
 -DLLAMA_BUILD_TESTS=OFF
--DOLLAMA_LLAMA_BACKENDS=vulkan
+-DOLLAMA_LLAMA_BACKENDS=
 -DOLLAMA_VERSION=$TERMUX_PKG_VERSION
 -DOLLAMA_BUILD_PARALLEL=${TERMUX_PKG_MAKE_PROCESSES:-4}
 "
@@ -45,11 +43,7 @@ termux_step_configure() {
 	termux_setup_cmake
 	termux_setup_ninja
 
-	export PATH="$NDK/shader-tools/linux-x86_64:$PATH"
 	LDFLAGS+=" -landroid-spawn"
-
-	local _libvulkan="${TERMUX_STANDALONE_TOOLCHAIN}/sysroot/usr/lib/${TERMUX_HOST_PLATFORM}/${TERMUX_PKG_API_LEVEL}/libvulkan.so"
-	TERMUX_PKG_EXTRA_CONFIGURE_ARGS+=" -DVulkan_LIBRARY=${_libvulkan}"
 
 	export TARGET_CMAKE_TOOLCHAIN_FILE="$TERMUX_PKG_TMPDIR/android.toolchain.cmake"
 	cat <<- EOL > "$TARGET_CMAKE_TOOLCHAIN_FILE"
@@ -73,7 +67,6 @@ termux_step_configure() {
 	set(CMAKE_SYSTEM_VERSION "${TERMUX_PKG_API_LEVEL}")
 	set(CMAKE_SYSTEM_PROCESSOR "${TERMUX_ARCH}")
 	set(CMAKE_ANDROID_STANDALONE_TOOLCHAIN "${TERMUX_STANDALONE_TOOLCHAIN}")
-	set(Vulkan_LIBRARY "${_libvulkan}")
 	EOL
 
 	termux_step_configure_cmake

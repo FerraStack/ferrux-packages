@@ -22,6 +22,9 @@ permissions: {}
 jobs:
   build:
     name: Build ${{ matrix.arch }} (segment ${{ inputs.segment }})
+    # Same default-branch gate as the callers: no runner with contents: write or
+    # the signing key starts for a branch or tag.
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     permissions:
@@ -69,7 +72,9 @@ jobs:
           if [ "$rc" = 2 ]; then exit 0; fi
           exit "$rc"
       - name: Publish repository
-        if: always() && steps.build.conclusion != 'skipped'
+        # Exit 1 from Build (a failed package) skips publishing; exit 2 (time box)
+        # was mapped to success above and still publishes its partial repository.
+        if: ${{ success() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.build.outcome == 'success' }}
         run: ferrux/publish-repo.sh ${{ matrix.arch }}
       - name: Summary
         if: always()

@@ -116,9 +116,9 @@ diff -u -r ../cache/go/src/os/exec_posix.go ./src/os/exec_posix.go
 +
 +func rewriteExecutablePath(origPath string) string {
 +	if strings.HasPrefix(origPath, "/bin/") {
-+		return "/data/data/com.termux/files/usr" + origPath
++		return "@TERMUX_PREFIX@" + origPath
 +	} else if strings.HasPrefix(origPath, "/usr/bin/") {
-+		return "/data/data/com.termux/files" + origPath
++		return "@TERMUX_PREFIX@" + strings.TrimPrefix(origPath, "/usr")
 +	} else {
 +		return absPath(origPath)
 +	}
