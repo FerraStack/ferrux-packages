@@ -38,3 +38,9 @@ openssh
 # First slice for Ferrux: Ollama (CPU-only build) and pip, from the Termux recipes.
 ollama
 python-pip
+
+# Second slice: Node.js (nodejs, not nodejs-lts) and npm. c-ares and libicu come
+# in as nodejs's dependencies. Native add-on tooling (clang, make, pkg-config) and
+# nodejs-lts are not listed.
+nodejs
+npm

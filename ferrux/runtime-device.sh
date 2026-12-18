@@ -6,8 +6,10 @@
 # and waits for ~/ferrux-runtime.done, which holds this script's exit status.
 #
 # Points apt at the throwaway-signed candidate repository on 127.0.0.1:8080
-# (adb reverse), installs the packages, and runs one CPU generation through
-# Ollama with a pinned GGUF model. The first failing step ends the run.
+# (adb reverse), installs the packages (Python, Git, pip, Ollama, then Node.js and
+# npm), runs one CPU generation through Ollama with a pinned GGUF model, and
+# runs npm install of a pinned pure-JS package whose installed module Node executes.
+# The first failing step ends the run; the exit status goes to ~/ferrux-runtime.done.
 set -euo pipefail
 
 PREFIX=${PREFIX:-/data/data/dev.ferrux/files/usr}
@@ -115,6 +117,93 @@ PY
 
 step "ollama serve log (backend and runner lines)"
 grep -iE 'cpu|gpu|runner|offload|error|fail' "$HOME_DIR/ollama-serve.log" | tail -n 40 || true
+
+step "pkg install -y nodejs npm (candidate repository)"
+pkg install -y nodejs npm < /dev/null
+
+step "Node.js and npm: package provenance (index, installed version, files)"
+apt-cache policy nodejs npm
+dpkg-query -W -f='${Package} ${Version} ${Architecture} ${db:Status-Status}\n' nodejs npm
+command -v node npm
+ls -l "$PREFIX/bin/node" "$PREFIX/bin/npm"
+
+step "node --version and npm --version (pinned: recipes nodejs 26.4.0-1, npm 11.21.1)"
+node_version=$(node --version | tail -n 1)
+npm_version=$(npm --version | tail -n 1)
+echo "node $node_version"
+echo "npm $npm_version"
+[[ "$node_version" == v26.4.0 ]] || { echo "::error::node is '$node_version', expected v26.4.0"; exit 1; }
+[[ "$npm_version" == 11.21.1 ]] || { echo "::error::npm is '$npm_version', expected 11.21.1"; exit 1; }
+
+step "npm install is-number@7.0.0 in a clean project (pinned version and integrity, no account, no token)"
+PINNED_IS_NUMBER_VERSION=7.0.0
+PINNED_IS_NUMBER_INTEGRITY='sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng=='
+npm_root=$(mktemp -d "$HOME_DIR/npm-check.XXXXXX")
+# No user or global npmrc (empty files), a private cache, and no token in the environment.
+export NPM_CONFIG_USERCONFIG="$npm_root/npmrc"
+export NPM_CONFIG_GLOBALCONFIG="$npm_root/npmglobalrc"
+export NPM_CONFIG_CACHE="$npm_root/cache"
+export NPM_CONFIG_UPDATE_NOTIFIER=false NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=false
+unset NPM_TOKEN NODE_AUTH_TOKEN
+: > "$NPM_CONFIG_USERCONFIG"
+: > "$NPM_CONFIG_GLOBALCONFIG"
+echo "registry: $(npm config get registry)"
+
+# is_number_install DIR SPEC: a fresh project in DIR with SPEC installed by npm.
+# Returns npm's status only; the checks below run on whichever path succeeded.
+is_number_install() {
+	mkdir "$1" || return 1
+	printf '{"name":"ferrux-npm-check","version":"0.0.0","private":true}\n' > "$1/package.json" || return 1
+	(cd "$1" && timeout 600 npm install --save-exact --no-audit --no-fund --fetch-retries=1 --fetch-timeout=60000 "$2" < /dev/null)
+}
+
+npm_path=
+if is_number_install "$npm_root/registry" "is-number@$PINNED_IS_NUMBER_VERSION"; then
+	npm_path=registry
+	npm_dir="$npm_root/registry"
+else
+	echo "::warning::npm install from the registry failed; trying the tarball the host fetched and verified"
+	fixture="$HOME_DIR/ferrux-is-number-7.0.0.tgz"
+	[[ -f "$fixture" ]] || { echo "::error::no host-verified tarball on the device either"; exit 1; }
+	got="sha512-$(openssl dgst -sha512 -binary "$fixture" | base64 -w0)"
+	[[ "$got" == "$PINNED_IS_NUMBER_INTEGRITY" ]] || { echo "::error::tarball integrity $got is not the pinned one"; exit 1; }
+	is_number_install "$npm_root/tarball" "$fixture" || { echo "::error::npm install of the tarball failed"; exit 1; }
+	npm_path=host-tarball
+	npm_dir="$npm_root/tarball"
+fi
+echo "npm install path exercised: $npm_path"
+
+# The lock must name is-number at the pinned version and integrity.
+node -e '
+	const fs = require("fs");
+	const lock = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+	const entry = lock.packages && lock.packages["node_modules/is-number"];
+	if (!entry) throw new Error("no node_modules/is-number entry in the lock");
+	if (entry.version !== process.argv[2]) throw new Error("lock version is " + entry.version);
+	if (entry.integrity !== process.argv[3]) throw new Error("lock integrity is " + entry.integrity);
+	console.log("lock ok: is-number " + entry.version + " " + entry.integrity + " (" + (entry.resolved || entry.link || "no resolved") + ")");
+' "$npm_dir/package-lock.json" "$PINNED_IS_NUMBER_VERSION" "$PINNED_IS_NUMBER_INTEGRITY"
+
+# Node loads the installed module and runs it. Any failed assertion exits non-zero.
+cat > "$npm_dir/check.js" <<'JS'
+'use strict';
+const assert = require('node:assert/strict');
+const pkg = require('is-number/package.json');
+assert.equal(pkg.version, '7.0.0');
+const isNumber = require('is-number');
+assert.equal(typeof isNumber, 'function');
+assert.equal(isNumber(7), true);
+assert.equal(isNumber(0.5), true);
+assert.equal(isNumber('7'), true);
+assert.equal(isNumber('  12 '), true);
+assert.equal(isNumber('abc'), false);
+assert.equal(isNumber(''), false);
+assert.equal(isNumber(null), false);
+assert.equal(isNumber(NaN), false);
+console.log('js ok: is-number ' + pkg.version + ' loaded and ran under node ' + process.version);
+JS
+(cd "$npm_dir" && node check.js) || { echo "::error::the installed is-number failed its JS assertions"; exit 1; }
+echo "npm check: installed is-number $PINNED_IS_NUMBER_VERSION via $npm_path, module ran"
 
 step "result"
 echo "runtime checks passed"

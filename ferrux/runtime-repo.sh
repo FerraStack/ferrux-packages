@@ -11,6 +11,7 @@
 # Release, InRelease), OUT_DIR/runtime-key.b64 (the public keyring, base64) and
 # OUT_DIR/evidence/repo-report.txt.
 set -euo pipefail
+. "$(dirname "$0")/lib.sh"
 
 arch=${1:?usage: runtime-repo.sh ARCH BASE_DEBS_DIR NEW_DEBS_DIR OUT_DIR}
 base=${2:?usage: runtime-repo.sh ARCH BASE_DEBS_DIR NEW_DEBS_DIR OUT_DIR}
@@ -76,5 +77,7 @@ base64 -w0 "$meta/runtime-key.gpg" > "$out/runtime-key.b64"
 	echo "new debs (candidate): ${#new_debs[@]}"
 	echo "packages in index: $(grep -c '^Package:' "$repo/Packages")"
 	for f in "${new_debs[@]}"; do echo "new: $(basename "$f")"; done
-	grep -E '^(Package|Version|Architecture|Depends):' "$repo/Packages" | grep -A3 -E '^Package: (ollama|python-pip|libandroid-spawn)$' || true
+	# Summary of the packages this run added (names from their own control files).
+	new_names=$(for f in "${new_debs[@]}"; do deb_fields "$f" | cut -d' ' -f1; done | sort -u | paste -sd'|' -)
+	grep -E '^(Package|Version|Architecture|Depends|Pre-Depends):' "$repo/Packages" | grep -A4 -E "^Package: ($new_names)\$" || true
 } | tee "$out/evidence/repo-report.txt"
