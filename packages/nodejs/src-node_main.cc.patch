@@ -1,0 +1,23 @@
+--- ./src/node_main.cc.orig
++++ ./src/node_main.cc
+@@ -93,7 +93,20 @@
+ #else
+ // UNIX
+ 
++#if defined(__ANDROID__) && defined(__LP64__)
++// Keep PT_TLS 64-byte aligned at link time (p_align >= 64, p_vaddr % 64 == 0).
++// Without this, lld links x86_64 node with p_align=8 and termux-elf-cleaner
++// rewrites PT_TLS.p_align to 64 post-link, shifting Bionic's Variant II TLS
++// block relative to lld's compiled %fs:-N accesses (breaking V8's thread-local
++// PerThreadAssertData).
++alignas(64) __attribute__((used)) thread_local unsigned int ferrux_tls_align_anchor = 1;
++#endif
++
+ int main(int argc, char* argv[]) {
++#if defined(__ANDROID__) && defined(__LP64__)
++  volatile unsigned int ferrux_tls_keep = ferrux_tls_align_anchor;
++  (void)ferrux_tls_keep;
++#endif
+   return node::Start(argc, argv);
+ }
+ #endif
